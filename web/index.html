@@ -1,472 +1,775 @@
 <!doctype html>
 <html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>pagename · pages.dev lookup</title>
-<style>
-:root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#092324;color:#e6efea}
-*{box-sizing:border-box}main{max-width:52rem;margin:clamp(3rem,12vh,9rem) auto;padding:0 1.3rem}
-h1{font:normal clamp(3rem,9vw,5rem)/1 Georgia,serif;letter-spacing:-.06em;margin:0 0 2rem}
-form{display:flex;flex-wrap:wrap;gap:.6rem}label{width:100%}input,button{font:inherit;border-radius:.4rem;padding:.7rem 1rem}
-input{background:#101a1b;border:1px solid #587071;flex:1;min-width:10rem}
-button{cursor:pointer;background:#952d4c;color:white;border:0}
-.link{padding:.4rem 0;color:#f5b9c9;background:none;text-decoration:underline;text-underline-offset:.2em}
-:focus-visible{outline:2px solid #ffbdce;outline-offset:3px}
-article{padding:1rem 1.2rem;background:#101a1b;border-radius:.5rem;margin:.8rem 0;overflow-wrap:anywhere}
-h2{font-size:1.1rem;margin:0}h3{font-size:1rem}ul{padding-left:1.2rem}small,p{color:#b4c9c6}
-</style>
-<main>
-<h1>pagename</h1>
-<form><label for="names">Check names on pages.dev</label>
-<input id="names" placeholder="nome, sguardo" required autocomplete="off" spellcheck="false">
-<button>Check names</button></form>
-<button type="button" class="link" id="ideas">One-word ideas</button>
-<p><small>DNS only. Only creating the project proves a name is claimable. A free-looking name can still get a suffix.</small></p>
-<div id="progress" role="status"></div><section id="results" aria-label="Lookup results"></section>
-</main>
-<script>
-"use strict";
-// Keep RELATED and IDEAS aligned with the CLI.
-const RELATED = {
-  "name": {
-    "nomen": "synonym",
-    "nome": "italian",
-    "voce": "italian"
-  },
-  "nomen": {
-    "name": "synonym"
-  },
-  "nome": {
-    "name": "english",
-    "forename": "english"
-  },
-  "voce": {
-    "name": "english",
-    "word": "english"
-  },
-  "word": {
-    "parola": "italian",
-    "voce": "italian"
-  },
-  "parola": {
-    "word": "english"
-  },
-  "title": {
-    "titolo": "italian",
-    "appellativo": "italian"
-  },
-  "titolo": {
-    "title": "english"
-  },
-  "appellativo": {
-    "title": "english"
-  },
-  "brand": {
-    "marchio": "italian"
-  },
-  "marchio": {
-    "brand": "english",
-    "mark": "english",
-    "cachet": "english"
-  },
-  "mark": {
-    "signet": "synonym",
-    "marchio": "italian",
-    "bollo": "italian"
-  },
-  "signet": {
-    "mark": "synonym"
-  },
-  "bollo": {
-    "mark": "english",
-    "stamp": "english"
-  },
-  "claim": {
-    "claimant": "synonym",
-    "pretesa": "italian",
-    "rivendica": "italian"
-  },
-  "claimant": {
-    "claim": "synonym"
-  },
-  "pretesa": {
-    "claim": "english"
-  },
-  "rivendica": {
-    "claim": "english"
-  },
-  "vacant": {
-    "untaken": "synonym",
-    "vacante": "italian"
-  },
-  "untaken": {
-    "vacant": "synonym"
-  },
-  "vacante": {
-    "vacant": "english"
-  },
-  "lookup": {
-    "cerca": "italian",
-    "sguardo": "italian",
-    "scruta": "italian",
-    "trovo": "italian"
-  },
-  "cerca": {
-    "lookup": "english",
-    "query": "english",
-    "seeker": "english"
-  },
-  "sguardo": {
-    "lookup": "english",
-    "glance": "english",
-    "gaze": "english",
-    "view": "english"
-  },
-  "scruta": {
-    "lookup": "english",
-    "glance": "english",
-    "scan": "english",
-    "probe": "english"
-  },
-  "trovo": {
-    "lookup": "english",
-    "finder": "english"
-  },
-  "glance": {
-    "sguardo": "italian",
-    "scruta": "italian"
-  },
-  "list": {
-    "elenco": "italian",
-    "albo": "italian"
-  },
-  "elenco": {
-    "list": "english",
-    "index": "english",
-    "roster": "english"
-  },
-  "albo": {
-    "list": "english"
-  },
-  "registry": {
-    "anagrafe": "italian",
-    "registro": "italian"
-  },
-  "anagrafe": {
-    "registry": "english",
-    "census": "english"
-  },
-  "registro": {
-    "registry": "english",
-    "ledger": "english"
-  },
-  "dictionary": {
-    "lexicon": "synonym",
-    "lemma": "synonym",
-    "dizionario": "italian",
-    "vocabolario": "italian"
-  },
-  "lexicon": {
-    "dictionary": "synonym"
-  },
-  "lemma": {
-    "dictionary": "synonym"
-  },
-  "dizionario": {
-    "dictionary": "english",
-    "glossary": "english"
-  },
-  "vocabolario": {
-    "dictionary": "english"
-  },
-  "nickname": {
-    "sobriquet": "synonym",
-    "byname": "synonym",
-    "moniker": "synonym"
-  },
-  "sobriquet": {
-    "nickname": "synonym",
-    "alias": "synonym",
-    "epithet": "synonym"
-  },
-  "byname": {
-    "nickname": "synonym",
-    "handle": "synonym"
-  },
-  "moniker": {
-    "nickname": "synonym",
-    "handle": "synonym"
-  },
-  "surname": {
-    "cognomen": "synonym",
-    "agnomen": "synonym"
-  },
-  "cognomen": {
-    "surname": "synonym",
-    "namesake": "synonym"
-  },
-  "agnomen": {
-    "surname": "synonym"
-  },
-  "forename": {
-    "praenomen": "synonym",
-    "nome": "italian"
-  },
-  "praenomen": {
-    "forename": "synonym"
-  },
-  "etymology": {
-    "etimo": "italian"
-  },
-  "etimo": {
-    "etymology": "english"
-  },
-  "onomastics": {
-    "onomasticon": "synonym",
-    "onomastica": "italian"
-  },
-  "onomasticon": {
-    "onomastics": "synonym"
-  },
-  "onomastica": {
-    "onomastics": "english"
-  },
-  "gaze": {
-    "sguardo": "italian"
-  },
-  "stamp": {
-    "bollo": "italian"
-  },
-  "label": {
-    "etichetta": "italian",
-    "dicitura": "italian"
-  },
-  "etichetta": {
-    "label": "english"
-  },
-  "dicitura": {
-    "label": "english",
-    "rubric": "english"
-  },
-  "index": {
-    "elenco": "italian"
-  },
-  "scan": {
-    "scruta": "italian"
-  },
-  "handle": {
-    "moniker": "synonym",
-    "byname": "synonym"
-  },
-  "alias": {
-    "sobriquet": "synonym"
-  },
-  "query": {
-    "cerca": "italian"
-  },
-  "probe": {
-    "scruta": "italian"
-  },
-  "finder": {
-    "trovo": "italian"
-  },
-  "seeker": {
-    "cerca": "italian"
-  },
-  "ledger": {
-    "registro": "italian"
-  },
-  "roster": {
-    "elenco": "italian"
-  },
-  "census": {
-    "anagrafe": "italian"
-  },
-  "glossary": {
-    "glossa": "italian",
-    "dizionario": "italian"
-  },
-  "glossa": {
-    "glossary": "english"
-  },
-  "epithet": {
-    "sobriquet": "synonym"
-  },
-  "namesake": {
-    "cognomen": "synonym"
-  },
-  "cachet": {
-    "marchio": "italian"
-  },
-  "rubric": {
-    "dicitura": "italian"
-  },
-  "monogram": {
-    "cifra": "italian"
-  },
-  "cifra": {
-    "monogram": "english"
-  },
-  "gazette": {
-    "gazzetta": "italian"
-  },
-  "gazzetta": {
-    "gazette": "english"
-  },
-  "beacon": {
-    "faro": "italian"
-  },
-  "faro": {
-    "beacon": "english"
-  },
-  "compass": {
-    "bussola": "italian"
-  },
-  "bussola": {
-    "compass": "english"
-  },
-  "nest": {
-    "nook": "synonym",
-    "nido": "italian"
-  },
-  "nook": {
-    "nest": "synonym"
-  },
-  "nido": {
-    "nest": "english",
-    "home": "english"
-  },
-  "home": {
-    "nido": "italian",
-    "culla": "italian"
-  },
-  "culla": {
-    "home": "english"
-  },
-  "view": {
-    "veduta": "italian",
-    "vista": "italian",
-    "sguardo": "italian"
-  },
-  "veduta": {
-    "view": "english"
-  },
-  "vista": {
-    "view": "english"
-  }
-};
-const IDEAS = ["voce", "etimo", "anagrafe", "elenco", "sguardo", "marchio", "cognomen", "sobriquet", "byname", "forename", "pretesa", "onomastica", "bollo", "claimant", "scruta", "dizionario", "agnomen", "praenomen", "dicitura", "rivendica", "trovo", "chiama", "appellativo", "vocabolario"];
-const rank = {likely_available:0, unknown:1, taken:2};
-const field = document.querySelector("#names");
-const progress = document.querySelector("#progress");
-const results = document.querySelector("#results");
-async function dns(host, type, signal) {
-  for (const endpoint of ["https://cloudflare-dns.com/dns-query","https://dns.google/resolve"]) {
-    if (signal.aborted) throw signal.reason;
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    signal.addEventListener("abort", abort);
-    const timer = setTimeout(abort, 5000);
-    try {
-      const response = await fetch(endpoint+"?name="+encodeURIComponent(host)+"&type="+type,
-        {headers:{Accept:"application/dns-json"},signal:controller.signal});
-      if (!response.ok) continue;
-      const data = await response.json();
-      if ([0,3].includes(data.Status) && ["Answer","Authority"].every(k =>
-        Array.isArray(data[k] ?? []))) return data;
-    } catch (error) {
-      if (signal.aborted) throw error;
-    } finally {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", abort);
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#092324">
+  <meta name="description" content="Check pages.dev names against public DNS and explore related English and Italian words.">
+  <title>pagename — pages.dev name lookup</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #092324;
+      --surface: #101d1e;
+      --panel: #102c2c;
+      --ink: #eff5ee;
+      --muted: #b0c4c0;
+      --mint: #a6d9c8;
+      --line: #35504f;
+      --crimson: #952d4c;
+      --rose: #ffc2d1;
+      --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+      font: 100%/1.5 system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
     }
-  }
-  return {};
-}
-function address(record) {
-  const ip = record?.data;
-  if (typeof ip !== "string") return false;
-  if (record.type === 28) {
-    try { return new URL("http://["+ip+"]/").hostname !== "[::1]" && /^[a-f0-9:.]+$/i.test(ip); }
-    catch { return false; }
-  }
-  if (record.type !== 1) return false;
-  const parts = ip.split(".");
-  if (parts.length !== 4 || !parts.every(p => /^(0|[1-9]\d{0,2})$/.test(p) && +p<=255)) return false;
-  const [a,b] = parts.map(Number);
-  return a!==0 && a!==127 && !(a===169 && b===254) && !(a===198 && [18,19].includes(b));
-}
-async function lookup(name, signal) {
-  if (!/^[a-z0-9](?:[a-z0-9-]{0,56}[a-z0-9])?$/.test(name)) return "invalid";
-  const host = name+".pages.dev";
-  for (const type of ["A","AAAA","NS","SOA"]) {
-    const data = await dns(host,type,signal);
-    if (type==="A" && data.Status!==0) return data.Status===3 ? "likely_available" : "unknown";
-    if (data.Status!==0) continue;
-    const answers = data.Answer ?? [];
-    if (answers.some(address) || [...answers,...data.Authority ?? []].some(r =>
-      [2,6].includes(r?.type) && typeof r.name==="string" &&
-      r.name.toLowerCase().replace(/\.$/,"")===host)) return "taken";
-  }
-  return "unknown";
-}
-function element(tag, text, parent) {
-  const node = document.createElement(tag);
-  node.textContent = text;
-  parent.append(node);
-  return node;
-}
-let active;
-async function search(names, ideas=false) {
-  active?.abort();
-  active = new AbortController();
-  const {signal} = active;
-  const checked = new Map();
-  async function batch(words) {
-    const queue = [...new Set(words)].filter(word => !checked.has(word));
-    async function worker() {
-      while (queue.length && !signal.aborted) {
-        const word = queue.shift();
-        checked.set(word, await lookup(word,signal));
-      }
+    * { box-sizing: border-box }
+    [hidden] { display: none !important }
+    body { margin: 0; -webkit-font-smoothing: antialiased }
+    h1, h2, h3, p { margin: 0 }
+    button, input { font: inherit }
+    button, a, input { touch-action: manipulation }
+    button, a { color: inherit }
+    button { cursor: pointer }
+    button, .site-header a, .site-footer a {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: .5rem;
+      min-height: 44px;
+      min-width: 44px;
     }
-    await Promise.all(Array.from({length:Math.min(4,queue.length)},worker));
-  }
-  results.replaceChildren();
-  progress.textContent = names.length ? "Checking names…" : "Enter a name to check.";
-  if (!names.length) return;
-  try {
-    await batch(names);
-    const related = name => !ideas && ["taken","unknown"].includes(checked.get(name)) &&
-      Object.hasOwn(RELATED,name) ? Object.entries(RELATED[name]).slice(0,8) : [];
-    await batch(names.flatMap(name => related(name).map(([word]) => word)));
-    if (signal.aborted) return;
-    for (const name of names) {
-      const card = element("article","",results);
-      element("h2",name+".pages.dev",card);
-      element("span",checked.get(name).replace("_"," "),card);
-      const options = related(name).sort(([a],[b]) => rank[checked.get(a)]-rank[checked.get(b)]);
-      if (options.length) {
-        element("h3","A few more names to try",card);
-        const list = element("ul","",card);
-        for (const [word,kind] of options) {
-          const row = element("li","",list);
-          const button = element("button",word,row);
-          button.className = "link";
-          button.onclick = () => { field.value=word; search([word]); };
-          row.append(" · "+checked.get(word).replace("_"," ")+" · "+kind);
+    button { border: 1px solid transparent; border-radius: .7rem; padding: .55rem 1rem }
+    a { text-decoration: none }
+    button:focus-visible, a:focus-visible, input:focus-visible {
+      outline: 3px solid var(--rose);
+      outline-offset: 3px;
+    }
+    .icon { width: 1.1rem; height: 1.1rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+    .site-shell { width: min(72rem, 100%); min-height: 100vh; min-height: 100dvh; margin-inline: auto; padding: 0 clamp(1rem, 4vw, 3rem); display: flex; flex-direction: column }
+    main { flex: 1 }
+    .site-header, .site-footer { display: flex; justify-content: space-between; align-items: center; gap: 1rem }
+    .site-header { min-height: 4.6rem; border-bottom: 1px solid var(--line) }
+    .brand { font-size: 1.35rem; font-weight: 650; letter-spacing: -.06em }
+    .brand-mark { display: grid; place-items: center; width: 2.1rem; height: 2.1rem; border-radius: .65rem; background: var(--crimson); color: #fff4f5 }
+    .brand-mark svg { width: 1.4rem; height: 1.4rem }
+    .github, .quiet-button { font-size: .875rem; font-weight: 550; background: transparent; color: var(--muted) }
+    .github:hover, .quiet-button:hover { color: var(--ink) }
+    .github { padding-inline: .5rem }
+    .intro {
+      padding: clamp(2.1rem, 5vw, 4.25rem) 0 2rem;
+      text-align: center;
+      background: radial-gradient(ellipse closest-side at center, #12343380, transparent);
+    }
+    .eyebrow { display: flex; align-items: center; gap: .65rem; color: var(--mint); font: 550 .75rem/1.5 var(--mono); letter-spacing: .085em; text-transform: uppercase }
+    .intro .eyebrow { justify-content: center }
+    .intro .eyebrow::before, .intro .eyebrow::after { content: ""; width: 1.6rem; height: 1px; background: #648c80 }
+    h1 { margin: 1rem 0; font-size: clamp(2.8rem, 6vw, 4.75rem); line-height: .99; letter-spacing: -.068em; font-weight: 520 }
+    h1 em { display: block; color: #c5e4d6; font: italic 1.06em/.99 Georgia, "Times New Roman", serif; letter-spacing: -.055em }
+    .intro-copy { margin: 1.25rem auto 0; max-width: 32rem; color: var(--muted); text-wrap: pretty }
+    .workspace { max-width: 51rem; margin-inline: auto }
+    .search-card, .suggestion-panel, .empty-state, .error-state { border: 1px solid var(--line); border-radius: 1.35rem }
+    .search-card { padding: clamp(1.1rem, 3vw, 1.65rem); background: var(--surface); box-shadow: 0 .6rem 2.2rem #03101133 }
+    .field-label { display: block; margin-bottom: .6rem; font-weight: 600; font-size: .9rem }
+    .search-line { display: flex; gap: .65rem }
+    .input-wrap { flex: 1; min-width: 0; position: relative }
+    #names { width: 100%; height: 3.3rem; padding: 0 3rem 0 .95rem; border: 1px solid #526761; border-radius: .75rem; background: #0b1516; color: var(--ink); font-size: 1.05rem }
+    #names::placeholder { color: #94aaa5 }
+    #clear { position: absolute; right: .25rem; top: 50%; transform: translateY(-50%); padding: 0; font-size: 1.45rem }
+    .search-button { min-width: 10rem; min-height: 3.3rem; background: var(--crimson); border-color: #b44665; color: #fff4f6; font-weight: 620 }
+    .search-button:hover { background: #aa395a }
+    .field-help { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; column-gap: .8rem; margin: .35rem 0 -.65rem; color: var(--muted); font-size: .8125rem }
+    .example { color: var(--mint); padding: 0 .25rem; font-size: .8125rem }
+    .example span { text-decoration: underline; text-underline-offset: .22rem }
+    .notice { display: flex; align-items: flex-start; gap: .6rem; margin: .9rem .25rem 0; color: var(--muted); font-size: .8125rem; line-height: 1.65 }
+    .notice .icon { color: var(--mint); margin-top: .16rem; width: .95rem; height: .95rem }
+    .notice strong { color: var(--ink); font-weight: 550 }
+    .results-section { margin: 1.65rem 0 2.75rem; padding-top: 1.65rem; border-top: 1px solid var(--line) }
+    .empty-state { padding: 1.65rem 1rem; text-align: center; background: #102a2a }
+    .paper-stack { position: relative; width: 3rem; height: 2.55rem; margin: 0 auto .75rem }
+    .paper-stack::before, .paper-stack::after { content: ""; position: absolute; width: 1.6rem; height: 2rem; border-radius: .25rem; border: 1px solid #76a89a }
+    .paper-stack::before { left: .35rem; top: .05rem; transform: rotate(-16deg); background: #204740 }
+    .paper-stack::after { left: 1.05rem; top: .28rem; transform: rotate(10deg); background: linear-gradient(#bb6a81, #bb6a81) 75% top / .33rem .62rem no-repeat, repeating-linear-gradient(to bottom, #91b6a9 0 1px, transparent 1px 4px) .32rem 1rem / .9rem .6rem no-repeat, #2e534a }
+    .empty-state h2, .suggestion-panel h2, .suggestion-panel h3 { font-size: clamp(1.35rem, 3vw, 1.65rem); line-height: 1.2; letter-spacing: -.04em; font-weight: 550 }
+    .empty-state p, .panel-copy, .detail { color: var(--muted); margin-top: .45rem; line-height: 1.6 }
+    .ideas-button { margin-top: 1rem; background: #c5e4d6; color: #142d27; font-size: .9rem; font-weight: 630 }
+    .ideas-button:hover { background: #e1f4e9 }
+    .result + .result { border-top: 1px solid var(--line); margin-top: 2rem; padding-top: 1.75rem }
+    .result-heading { display: flex; align-items: center; justify-content: space-between; gap: .75rem }
+    .result-heading h2 { overflow-wrap: anywhere; font-size: clamp(1.5rem, 4vw, 2.1rem); line-height: 1.18; letter-spacing: -.045em; font-weight: 550 }
+    .domain { color: var(--muted); font-weight: 400 }
+    .detail { font-size: .9rem }
+    .badge { display: inline-flex; align-items: center; gap: .45rem; width: fit-content; flex: none; padding: .25rem .65rem; border-radius: 2rem; border: 1px solid var(--line); font-size: .875rem; font-weight: 520; background: var(--surface); color: var(--muted) }
+    .badge[data-status="likely_available"] { background: #173e33; color: #b9ebce; border-color: #3f6c58 }
+    .badge[data-status="taken"], .badge[data-status="invalid"] { background: #3b222d; color: var(--rose); border-color: #724253 }
+    .badge[data-status="unknown"] { background: #353124; color: #efdaaa; border-color: #645b43 }
+    .suggestion-panel { background: var(--panel); padding: clamp(1.1rem, 3.5vw, 1.65rem) }
+    .result .suggestion-panel { margin-top: 1.1rem }
+    .suggestion-panel .eyebrow { margin-bottom: .55rem }
+    .panel-copy { font-size: .9rem }
+    .suggestion-list { list-style: none; padding: 0; margin: 1rem 0 0 }
+    .suggestion-list:empty { margin: 0 }
+    .suggestion-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 1rem; border-top: 1px solid var(--line); padding: .65rem 0 }
+    .suggestion-row:last-child { padding-bottom: 0 }
+    .word { display: block; font-size: 1.075rem; font-weight: 580; overflow-wrap: anywhere }
+    .kind { color: var(--muted); font-size: .8125rem }
+    .explore { color: var(--mint); padding-inline: .75rem; border-color: #3a5a53 }
+    .explore:hover { background: #1c3934 }
+    .checking { color: var(--muted); display: flex; align-items: center; gap: .55rem; margin-top: 1rem; font-size: .875rem }
+    .checking::before, .badge[data-status="checking"]::before { content: ""; width: .8rem; height: .8rem; border: 2px solid var(--line); border-top-color: var(--mint); border-radius: 50%; animation: spin .85s linear infinite }
+    @keyframes spin { to { transform: rotate(1turn) } }
+    @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important } }
+    .error-state { padding: 1.25rem; background: #32222a; color: var(--rose) }
+    .error-state button { margin-top: .65rem; color: var(--ink); background: var(--crimson) }
+    .site-footer { border-top: 1px solid var(--line); padding: .85rem 0; color: var(--muted); font-size: .8125rem }
+    .site-footer a { color: var(--mint); text-decoration: underline; text-underline-offset: .2em }
+    @media (max-width: 39.95rem) {
+      .site-header { min-height: 3.9rem }
+      .intro { padding: 2.25rem .2rem 1.5rem }
+      .search-line, .result-heading { flex-direction: column; align-items: stretch }
+      .search-button { width: 100% }
+      .field-help { margin-top: .5rem }
+      .suggestion-row { grid-template-columns: minmax(0, 1fr) auto; gap: .35rem .6rem; padding: .8rem 0 }
+      .suggestion-row .badge { grid-column: 1 }
+      .explore { grid-column: 2; grid-row: 1 / span 2 }
+      .site-footer { display: block }
+      .results-section { margin-bottom: 2rem }
+    }
+  </style>
+</head>
+<body>
+  <svg hidden xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="page-icon" viewBox="0 0 24 24"><path d="M6 3.5h9l4 4v13H6z M14.5 3.5v5H19 M9 12h7 M9 15.5h5"/></symbol>
+    <symbol id="search-icon" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="idea-icon" viewBox="0 0 24 24"><path d="m10 3 2.1 6.2L18 12l-5.9 2.8L10 21l-2.1-6.2L2 12l5.9-2.8z M19 2v5 M16.5 4.5h5"/></symbol>
+    <symbol id="info-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6 M12 7.5v.2"/></symbol>
+  </svg>
+  <div class="site-shell">
+    <header class="site-header">
+      <a class="brand" href="./index.html" aria-label="pagename home" id="home"><span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#page-icon"/></svg></span>pagename</a>
+      <a class="github" href="https://github.com/il-figlio/pagename"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3 M12 15h5"/></svg>GitHub</a>
+    </header>
+    <main>
+      <section class="intro" aria-labelledby="title">
+        <p class="eyebrow">Cloudflare Pages lookup</p>
+        <h1 id="title">Find a name for <em>your next page.</em></h1>
+        <p class="intro-copy">Check a pages.dev address and discover a few related words for your project.</p>
+      </section>
+      <div class="workspace">
+        <form class="search-card" id="search-form" role="search" aria-label="Check pages.dev names">
+          <label class="field-label" for="names">Project name</label>
+          <div class="search-line">
+            <div class="input-wrap">
+              <input id="names" name="names" placeholder="e.g. voce, nido, ember" required aria-describedby="field-help notice" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search">
+              <button id="clear" type="button" class="quiet-button" aria-label="Clear search" hidden>×</button>
+            </div>
+            <button class="search-button" type="submit"><svg class="icon" aria-hidden="true"><use href="#search-icon"/></svg>Search name</button>
+          </div>
+          <div class="field-help"><span id="field-help">Separate names with commas or spaces.</span><button class="example quiet-button" type="button" data-explore="voce">Try <span>voce</span></button></div>
+        </form>
+        <p class="notice" id="notice"><svg class="icon" aria-hidden="true"><use href="#info-icon"/></svg><span><strong>Only creating the project proves you can claim a name.</strong> Cloudflare can still add a suffix to a free-looking name.</span></p>
+        <noscript><p>Enable JavaScript to look up names here, or use the pagename CLI from GitHub.</p></noscript>
+        <section class="results-section" aria-label="Lookup results">
+          <div class="empty-state" id="empty">
+            <div class="paper-stack" aria-hidden="true"></div>
+            <h2>Looking for a starting point?</h2>
+            <p>Start with 18 English and Italian words, each checked live.</p>
+            <button type="button" class="ideas-button" id="ideas"><svg class="icon" aria-hidden="true"><use href="#idea-icon"/></svg>Try one-word ideas</button>
+          </div>
+          <div id="results"></div>
+          <p class="sr-only" id="progress" role="status" aria-atomic="true"></p>
+        </section>
+      </div>
+    </main>
+    <footer class="site-footer"><span>The pages.dev counterpart to <a href="https://github.com/il-figlio/appname">appname</a></span><span>Public DNS is a first check. Project creation confirms the name.</span></footer>
+  </div>
+  <script>
+    "use strict";
+    // Keep RELATED, IDEAS and candidate selection aligned with the pagename CLI.
+    const RELATED = {
+      "name": {"nomen": "synonym", "nome": "italian", "voce": "italian"},
+      "nomen": {"name": "synonym"},
+      "nome": {"name": "english", "forename": "english"},
+      "voce": {"name": "english", "word": "english", "voice": "english"},
+      "word": {"parola": "italian", "voce": "italian", "dictionary": "idea"},
+      "parola": {"word": "english"},
+      "title": {"titolo": "italian", "appellativo": "italian"},
+      "titolo": {"title": "english"},
+      "appellativo": {"title": "english"},
+      "brand": {"marchio": "italian"},
+      "marchio": {"brand": "english", "mark": "english", "cachet": "english"},
+      "mark": {"signet": "synonym", "marchio": "italian", "bollo": "italian"},
+      "signet": {"mark": "synonym"},
+      "bollo": {"mark": "english", "stamp": "english"},
+      "claim": {"claimant": "synonym", "pretesa": "italian", "rivendica": "italian"},
+      "claimant": {"claim": "synonym"},
+      "pretesa": {"claim": "english"},
+      "rivendica": {"claim": "english"},
+      "vacant": {"untaken": "synonym", "vacante": "italian"},
+      "untaken": {"vacant": "synonym"},
+      "vacante": {"vacant": "english"},
+      "lookup": {"cerca": "italian", "sguardo": "italian", "scruta": "italian", "trovo": "italian"},
+      "cerca": {"lookup": "english", "query": "english", "seeker": "english"},
+      "sguardo": {"lookup": "english", "glance": "english", "gaze": "english", "view": "english"},
+      "scruta": {"lookup": "english", "glance": "english", "scan": "english", "probe": "english"},
+      "trovo": {"lookup": "english", "finder": "english"},
+      "glance": {"sguardo": "italian", "scruta": "italian"},
+      "list": {"elenco": "italian", "albo": "italian"},
+      "elenco": {"list": "english", "index": "english", "roster": "english"},
+      "albo": {"list": "english"},
+      "registry": {"anagrafe": "italian", "registro": "italian"},
+      "anagrafe": {"registry": "english", "census": "english"},
+      "registro": {"registry": "english", "ledger": "english"},
+      "dictionary": {"lexicon": "synonym", "lemma": "synonym", "dizionario": "italian", "vocabolario": "italian", "word": "short variant"},
+      "lexicon": {"dictionary": "synonym"},
+      "lemma": {"dictionary": "synonym"},
+      "dizionario": {"dictionary": "english", "glossary": "english"},
+      "vocabolario": {"dictionary": "english"},
+      "nickname": {"sobriquet": "synonym", "byname": "synonym", "moniker": "synonym"},
+      "sobriquet": {"nickname": "synonym", "alias": "synonym", "epithet": "synonym"},
+      "byname": {"nickname": "synonym", "handle": "synonym"},
+      "moniker": {"nickname": "synonym", "handle": "synonym"},
+      "surname": {"cognomen": "synonym", "agnomen": "synonym"},
+      "cognomen": {"surname": "synonym", "namesake": "synonym"},
+      "agnomen": {"surname": "synonym"},
+      "forename": {"praenomen": "synonym", "nome": "italian"},
+      "praenomen": {"forename": "synonym"},
+      "etymology": {"etimo": "italian"},
+      "etimo": {"etymology": "english"},
+      "onomastics": {"onomasticon": "synonym", "onomastica": "italian"},
+      "onomasticon": {"onomastics": "synonym"},
+      "onomastica": {"onomastics": "english"},
+      "gaze": {"sguardo": "italian"},
+      "stamp": {"bollo": "italian"},
+      "label": {"etichetta": "italian", "dicitura": "italian"},
+      "etichetta": {"label": "english"},
+      "dicitura": {"label": "english", "rubric": "english"},
+      "index": {"elenco": "italian"},
+      "scan": {"scruta": "italian"},
+      "handle": {"moniker": "synonym", "byname": "synonym"},
+      "alias": {"sobriquet": "synonym"},
+      "query": {"cerca": "italian"},
+      "probe": {"scruta": "italian"},
+      "finder": {"trovo": "italian"},
+      "seeker": {"cerca": "italian"},
+      "ledger": {"registro": "italian"},
+      "roster": {"elenco": "italian"},
+      "census": {"anagrafe": "italian"},
+      "glossary": {"glossa": "italian", "dizionario": "italian"},
+      "glossa": {"glossary": "english"},
+      "epithet": {"sobriquet": "synonym"},
+      "namesake": {"cognomen": "synonym"},
+      "cachet": {"marchio": "italian"},
+      "rubric": {"dicitura": "italian"},
+      "monogram": {"cifra": "italian"},
+      "cifra": {"monogram": "english"},
+      "gazette": {"gazzetta": "italian"},
+      "gazzetta": {"gazette": "english"},
+      "beacon": {"signal": "synonym", "faro": "italian", "lighthouse": "idea"},
+      "signal": {"beacon": "synonym"},
+      "faro": {"beacon": "english"},
+      "compass": {"bussola": "italian", "rose": "short variant"},
+      "bussola": {"compass": "english"},
+      "nest": {"nook": "synonym", "nido": "italian"},
+      "nook": {"nest": "synonym"},
+      "nido": {"nest": "english", "home": "english"},
+      "home": {"nido": "italian", "culla": "italian"},
+      "culla": {"home": "english", "cradle": "english"},
+      "view": {"veduta": "italian", "vista": "italian", "sguardo": "italian"},
+      "veduta": {"view": "english"},
+      "vista": {"view": "english"},
+      "voice": {"tone": "synonym", "voce": "italian"},
+      "tone": {"voice": "synonym"},
+      "echo": {"resonance": "synonym", "eco": "italian"},
+      "resonance": {"echo": "synonym"},
+      "eco": {"echo": "english"},
+      "song": {"tune": "synonym", "canto": "italian"},
+      "tune": {"song": "synonym"},
+      "canto": {"song": "english"},
+      "quill": {"pen": "synonym", "penna": "italian"},
+      "pen": {"quill": "synonym"},
+      "penna": {"quill": "english"},
+      "ink": {"inchiostro": "italian"},
+      "inchiostro": {"ink": "english"},
+      "page": {"leaf": "synonym", "pagina": "italian"},
+      "leaf": {"page": "synonym"},
+      "pagina": {"page": "english"},
+      "book": {"volume": "synonym", "libro": "italian", "notebook": "idea"},
+      "volume": {"book": "synonym"},
+      "libro": {"book": "english"},
+      "design": {"sketch": "synonym", "disegno": "italian"},
+      "sketch": {"design": "synonym"},
+      "disegno": {"design": "english"},
+      "wiki": {"enciclopedia": "italian"},
+      "enciclopedia": {"wiki": "english"},
+      "cradle": {"crib": "synonym", "culla": "italian"},
+      "crib": {"cradle": "synonym"},
+      "haven": {"refuge": "synonym", "rifugio": "italian", "harbor": "synonym"},
+      "refuge": {"haven": "synonym"},
+      "rifugio": {"haven": "english"},
+      "glow": {"gleam": "synonym", "bagliore": "italian", "moonlight": "idea"},
+      "gleam": {"glow": "synonym"},
+      "bagliore": {"glow": "english"},
+      "light": {"radiance": "synonym", "luce": "italian", "lume": "italian", "lighthouse": "idea", "starlight": "idea"},
+      "radiance": {"light": "synonym"},
+      "luce": {"light": "english"},
+      "lume": {"light": "english"},
+      "spark": {"glint": "synonym", "scintilla": "italian"},
+      "glint": {"spark": "synonym"},
+      "scintilla": {"spark": "english"},
+      "ember": {"cinder": "synonym", "brace": "italian", "ash": "short variant"},
+      "cinder": {"ember": "synonym"},
+      "brace": {"ember": "english"},
+      "dawn": {"daybreak": "synonym", "alba": "italian"},
+      "daybreak": {"dawn": "synonym", "day": "short variant"},
+      "alba": {"dawn": "english"},
+      "star": {"stella": "italian", "astro": "italian", "starlight": "idea"},
+      "stella": {"star": "english"},
+      "astro": {"star": "english"},
+      "moon": {"luna": "italian", "moonlight": "idea"},
+      "luna": {"moon": "english"},
+      "mist": {"haze": "synonym", "nebbia": "italian"},
+      "haze": {"mist": "synonym"},
+      "nebbia": {"mist": "english"},
+      "cloud": {"nube": "italian", "nuvola": "italian"},
+      "nube": {"cloud": "english"},
+      "nuvola": {"cloud": "english"},
+      "tide": {"marea": "italian"},
+      "marea": {"tide": "english"},
+      "wave": {"swell": "synonym", "onda": "italian"},
+      "swell": {"wave": "synonym"},
+      "onda": {"wave": "english"},
+      "sea": {"ocean": "synonym", "mare": "italian"},
+      "ocean": {"sea": "synonym"},
+      "mare": {"sea": "english"},
+      "brook": {"stream": "synonym", "rivo": "italian"},
+      "stream": {"brook": "synonym"},
+      "rivo": {"brook": "english"},
+      "grove": {"copse": "synonym", "bosco": "italian"},
+      "copse": {"grove": "synonym"},
+      "bosco": {"grove": "english"},
+      "bloom": {"blossom": "synonym", "fiore": "italian"},
+      "blossom": {"bloom": "synonym"},
+      "fiore": {"bloom": "english"},
+      "fern": {"felce": "italian"},
+      "felce": {"fern": "english"},
+      "moss": {"muschio": "italian"},
+      "muschio": {"moss": "english"},
+      "trail": {"path": "synonym", "pista": "italian"},
+      "path": {"trail": "synonym"},
+      "pista": {"trail": "english"},
+      "harbor": {"haven": "synonym", "porto": "italian"},
+      "porto": {"harbor": "english"},
+      "stone": {"pebble": "synonym", "pietra": "italian"},
+      "pebble": {"stone": "synonym"},
+      "pietra": {"stone": "english"},
+      "weave": {"braid": "synonym", "intreccio": "italian"},
+      "braid": {"weave": "synonym"},
+      "intreccio": {"weave": "english"},
+      "atlas": {"atlante": "italian", "map": "short variant"},
+      "atlante": {"atlas": "english"},
+      "bell": {"chime": "synonym", "campana": "italian"},
+      "chime": {"bell": "synonym"},
+      "campana": {"bell": "english"},
+      "flame": {"blaze": "synonym", "fiamma": "italian"},
+      "blaze": {"flame": "synonym"},
+      "fiamma": {"flame": "english"},
+      "sun": {"sole": "italian", "sunrise": "idea"},
+      "sole": {"sun": "english"},
+      "rain": {"pioggia": "italian", "rainfall": "idea"},
+      "pioggia": {"rain": "english"},
+      "feather": {"plume": "synonym", "piuma": "italian"},
+      "plume": {"feather": "synonym"},
+      "piuma": {"feather": "english"},
+      "rune": {"glyph": "synonym", "runa": "italian"},
+      "glyph": {"rune": "synonym"},
+      "runa": {"rune": "english"},
+      "garden": {"orchard": "synonym", "giardino": "italian"},
+      "orchard": {"garden": "synonym"},
+      "giardino": {"garden": "english"},
+      "forest": {"woodland": "synonym", "foresta": "italian", "selva": "italian"},
+      "woodland": {"forest": "synonym"},
+      "foresta": {"forest": "english"},
+      "selva": {"forest": "english"},
+      "river": {"fiume": "italian"},
+      "fiume": {"river": "english"},
+      "wind": {"breeze": "synonym", "vento": "italian", "brezza": "italian"},
+      "breeze": {"wind": "synonym"},
+      "vento": {"wind": "english"},
+      "brezza": {"wind": "english"},
+      "shore": {"coast": "synonym", "costa": "italian", "riva": "italian"},
+      "coast": {"shore": "synonym"},
+      "costa": {"shore": "english"},
+      "riva": {"shore": "english"},
+      "island": {"isle": "synonym", "isola": "italian"},
+      "isle": {"island": "synonym"},
+      "isola": {"island": "english"},
+      "sky": {"cielo": "italian"},
+      "cielo": {"sky": "english"},
+      "seed": {"pip": "synonym", "seme": "italian"},
+      "pip": {"seed": "synonym"},
+      "seme": {"seed": "english"},
+      "nestling": {"chick": "synonym", "pulcino": "italian"},
+      "chick": {"nestling": "synonym"},
+      "pulcino": {"nestling": "english"},
+      "paper": {"carta": "italian"},
+      "carta": {"paper": "english"},
+      "note": {"memo": "synonym", "nota": "italian", "notebook": "idea"},
+      "memo": {"note": "synonym"},
+      "nota": {"note": "english"},
+      "story": {"tale": "synonym", "storia": "italian"},
+      "tale": {"story": "synonym"},
+      "storia": {"story": "english"},
+      "letter": {"lettera": "italian"},
+      "lettera": {"letter": "english"},
+      "sound": {"suono": "italian"},
+      "suono": {"sound": "english"},
+      "music": {"musica": "italian"},
+      "musica": {"music": "english"},
+      "coffee": {"java": "synonym", "espresso": "italian"},
+      "java": {"coffee": "synonym"},
+      "espresso": {"coffee": "english"},
+      "forge": {"smithy": "synonym", "fucina": "italian"},
+      "smithy": {"forge": "synonym"},
+      "fucina": {"forge": "english"},
+      "craft": {"art": "synonym", "arte": "italian"},
+      "art": {"craft": "synonym"},
+      "arte": {"craft": "english"},
+      "code": {"cipher": "synonym", "codice": "italian"},
+      "cipher": {"code": "synonym"},
+      "codice": {"code": "english"},
+      "thread": {"strand": "synonym", "filo": "italian"},
+      "strand": {"thread": "synonym"},
+      "filo": {"thread": "english"},
+      "tidy": {"neat": "synonym", "ordinato": "italian"},
+      "neat": {"tidy": "synonym"},
+      "ordinato": {"tidy": "english"},
+      "calm": {"still": "synonym", "quiete": "italian"},
+      "still": {"calm": "synonym"},
+      "quiete": {"calm": "english"},
+      "travel": {"journey": "synonym", "viaggio": "italian"},
+      "journey": {"travel": "synonym"},
+      "viaggio": {"travel": "english"},
+      "time": {"tempo": "italian"},
+      "tempo": {"time": "english"},
+      "clock": {"orologio": "italian"},
+      "orologio": {"clock": "english"},
+      "lighthouse": {"light": "short variant", "beacon": "short variant"},
+      "moonlight": {"moon": "short variant", "glow": "short variant"},
+      "day": {"daybreak": "idea"},
+      "starlight": {"star": "short variant", "light": "short variant"},
+      "ash": {"ember": "idea"},
+      "map": {"atlas": "idea"},
+      "rose": {"compass": "idea"},
+      "notebook": {"note": "short variant", "book": "short variant"},
+      "sunrise": {"sun": "short variant", "rise": "short variant"},
+      "rise": {"sunrise": "idea"},
+      "rainfall": {"rain": "short variant", "fall": "short variant"},
+      "fall": {"rainfall": "idea"}
+    };
+    const IDEAS = ["voce", "ember", "etimo", "quill", "nido", "marea", "moss", "alba", "sguardo", "glint", "felce", "echo", "lume", "atlas", "onda", "cinder", "faro", "grove", "scruta", "rune", "stella", "nook", "piuma", "tide"];
+    const ranks = {likely_available: 0, unknown: 1, taken: 2};
+    const labels = {
+      checking: "Checking…", likely_available: "Likely available",
+      unknown: "Unknown", taken: "Taken", invalid: "Invalid"
+    };
+    const valid = name => /^[a-z0-9](?:[a-z0-9-]{0,56}[a-z0-9])?$/.test(name);
+    const known = word => Object.hasOwn(RELATED, word);
+
+    function candidatesFor(name) {
+      if (!valid(name)) return [];
+      const roots = [];
+      for (const token of name.match(/[a-z]+/g) || []) {
+        if (known(token)) {
+          roots.push(token);
+        } else if (token.endsWith("s") && known(token.slice(0, -1))) {
+          roots.push(token.slice(0, -1));
+        } else {
+          for (let i = 2; i < token.length - 1; i++) {
+            const left = token.slice(0, i);
+            const right = token.slice(i);
+            if (known(left) && known(right)) {
+              roots.push(left, right);
+              break;
+            }
+          }
         }
       }
+      const choices = new Map();
+      function add(word, kind) {
+        if (word !== name && !choices.has(word)) choices.set(word, kind);
+      }
+      for (const root of roots) add(root, "short variant");
+      for (const root of roots) {
+        for (const [word, kind] of Object.entries(RELATED[root])) add(word, kind);
+      }
+      for (const neighbor of [...choices.keys()]) {
+        if (choices.size >= 4) break;
+        for (const word of Object.keys(RELATED[neighbor])) {
+          add(word, "idea");
+          if (choices.size >= 4) break;
+        }
+      }
+      if (choices.size < 4) {
+        const start = [...name].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % IDEAS.length;
+        const pool = IDEAS.slice(start).concat(IDEAS.slice(0, start));
+        const similar = word => word.slice(0, 2) === name.slice(0, 2) || word.slice(-2) === name.slice(-2);
+        pool.sort((a, b) => Number(similar(b)) - Number(similar(a)));
+        for (const word of pool) {
+          add(word, "idea");
+          if (choices.size >= 4) break;
+        }
+      }
+      return [...choices].slice(0, 8);
     }
-    progress.textContent = "Checked "+names.length+(names.length===1 ? " name." : " names.");
-  } catch {
-    if (!signal.aborted) progress.textContent = "Lookup interrupted. Try again.";
-  }
-}
-document.querySelector("form").onsubmit = event => {
-  event.preventDefault();
-  search(field.value.trim().toLowerCase().split(/[\s,]+/).filter(Boolean));
-};
-document.querySelector("#ideas").onclick = () => search(IDEAS,true);
-</script>
+
+    async function dns(host, type, signal) {
+      for (const resolver of ["https://cloudflare-dns.com/dns-query", "https://dns.google/resolve"]) {
+        if (signal.aborted) throw signal.reason;
+        const controller = new AbortController();
+        const abort = () => controller.abort();
+        signal.addEventListener("abort", abort, {once: true});
+        const timer = setTimeout(abort, 5000);
+        try {
+          const url = resolver + "?" + new URLSearchParams({name: host, type});
+          const response = await fetch(url, {
+            headers: {Accept: "application/dns-json"}, signal: controller.signal
+          });
+          if (!response.ok) continue;
+          const data = await response.json();
+          if ([0, 3].includes(data?.Status) && ["Answer", "Authority"].every(key =>
+            data[key] === undefined || Array.isArray(data[key]))) return data;
+        } catch (error) {
+          if (signal.aborted) throw error;
+        } finally {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", abort);
+        }
+      }
+      return null;
+    }
+
+    function usableAddress(record) {
+      const ip = record?.data;
+      if (typeof ip !== "string") return false;
+      if (record.type === 28 && /^[a-f0-9:.]+$/i.test(ip)) {
+        try { return new URL("http://[" + ip + "]/").hostname !== "[::1]"; }
+        catch { return false; }
+      }
+      if (record.type !== 1) return false;
+      const parts = ip.split(".");
+      if (parts.length !== 4 || !parts.every(p => /^(0|[1-9]\d{0,2})$/.test(p) && +p <= 255)) return false;
+      const [a, b] = parts.map(Number);
+      return a !== 0 && a !== 127 && !(a === 169 && b === 254) && !(a === 198 && (b === 18 || b === 19));
+    }
+
+    async function lookup(name, signal) {
+      if (!valid(name)) return {status: "invalid", detail: "Use 1–58 letters, digits or hyphens, starting and ending with a letter or digit."};
+      const host = name + ".pages.dev";
+      for (const type of ["A", "AAAA", "NS", "SOA"]) {
+        const data = await dns(host, type, signal);
+        if (!data) {
+          if (type === "A") return {status: "unknown", detail: "The DNS resolvers could not complete this lookup. Try searching again."};
+          continue;
+        }
+        if (data.Status === 3) {
+          if (type === "A") return {status: "likely_available", detail: "Public DNS returned NXDOMAIN for this address."};
+          continue;
+        }
+        const answers = data.Answer || [];
+        const address = answers.find(usableAddress);
+        if (address) return {status: "taken", detail: "Public DNS has " + (address.type === 1 ? "an A" : "an AAAA") + " record for this address."};
+        const hasZone = answers.concat(data.Authority || []).some(record =>
+          [2, 6].includes(record?.type) && typeof record.name === "string" &&
+          record.name.toLowerCase().replace(/\.$/, "") === host);
+        if (hasZone) return {status: "taken", detail: "Public DNS has a zone record at this hostname."};
+      }
+      return {status: "unknown", detail: "DNS did not return a usable address or zone record for this hostname."};
+    }
+
+    const field = document.querySelector("#names");
+    const clearButton = document.querySelector("#clear");
+    const progress = document.querySelector("#progress");
+    const empty = document.querySelector("#empty");
+    const results = document.querySelector("#results");
+    let active;
+
+    function element(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text) node.textContent = text;
+      return node;
+    }
+
+    function badge(status) {
+      const node = element("span", "badge", labels[status]);
+      node.dataset.status = status;
+      return node;
+    }
+
+    function makeResult(name) {
+      const article = element("article", "result");
+      const heading = element("div", "result-heading");
+      const title = element("h2", "", name);
+      title.append(element("span", "domain", ".pages.dev"));
+      const pending = badge("checking");
+      const detail = element("p", "detail");
+      heading.append(title, pending);
+      article.append(heading, detail);
+      results.append(article);
+      return {
+        article,
+        show({status, detail: evidence}) {
+          pending.replaceWith(badge(status));
+          detail.textContent = evidence;
+        }
+      };
+    }
+
+    function makePanel(parent, options, ideas, subscribe) {
+      const panel = element("section", "suggestion-panel");
+      const title = ideas ? "One-word ideas" : "A few more names to try";
+      panel.setAttribute("aria-label", title);
+      const list = element("ul", "suggestion-list");
+      const note = element("p", "checking", "Checking " + options.length + " names…");
+      panel.append(
+        element("p", "eyebrow", "A little inspiration"),
+        element(ideas ? "h2" : "h3", "", title),
+        element("p", "panel-copy", ideas ? "A fresh selection of English and Italian words, with likely available names first." :
+          "Explore a related word or try a fresh idea. Likely available names appear first."),
+        list, note
+      );
+      parent.append(panel);
+
+      let remaining = options.length;
+      for (const [index, [word, kind]] of options.entries()) {
+        subscribe(word, ({status}) => {
+          remaining--;
+          note.textContent = "Checking names… " + (options.length - remaining) + " of " + options.length;
+          note.hidden = remaining === 0;
+          if (status === "invalid") return;
+          const row = element("li", "suggestion-row");
+          const label = element("div");
+          label.append(element("strong", "word", word), element("span", "kind", kind));
+          const explore = element("button", "explore quiet-button", "Explore");
+          explore.type = "button";
+          explore.dataset.explore = word;
+          explore.setAttribute("aria-label", "Explore " + word);
+          row.append(label, badge(status), explore);
+          // Insert new answers in order without replacing a focused Explore button.
+          const order = ranks[status] * options.length + index;
+          row.dataset.order = order;
+          const next = Array.from(list.children).find(item => Number(item.dataset.order) > order);
+          list.insertBefore(row, next || null);
+        });
+      }
+    }
+
+    function reset() {
+      active?.abort();
+      active = null;
+      results.replaceChildren();
+      progress.textContent = "";
+      empty.hidden = false;
+      clearButton.hidden = true;
+      field.setCustomValidity("");
+      field.value = "";
+      field.focus();
+    }
+
+    async function search(names, ideas = false) {
+      active?.abort();
+      active = new AbortController();
+      const {signal} = active;
+      field.value = ideas ? "" : names.join(", ");
+      field.setCustomValidity("");
+      field.focus();
+      clearButton.hidden = false;
+      empty.hidden = true;
+      results.replaceChildren();
+      progress.textContent = ideas ? "Checking one-word ideas." : "Checking " + names.join(", ") + ".";
+
+      // Register primary names first. Each word gets one lookup per search,
+      // even when multiple panels or a primary result need the same answer.
+      const listeners = new Map();
+      function subscribe(word, show) {
+        if (!listeners.has(word)) listeners.set(word, []);
+        listeners.get(word).push(show);
+      }
+      const primary = new Map();
+      if (ideas) {
+        makePanel(results, names.map(name => [name, "idea"]), true, subscribe);
+      } else {
+        for (const name of names) {
+          const result = makeResult(name);
+          primary.set(name, result);
+          subscribe(name, result.show);
+        }
+        for (const [name, result] of primary) {
+          if (valid(name)) makePanel(result.article, candidatesFor(name), false, subscribe);
+        }
+      }
+
+      const queue = listeners.entries();
+      const summary = [];
+      async function worker() {
+        for (const [word, callbacks] of queue) {
+          if (signal.aborted) return;
+          const answer = await lookup(word, signal);
+          if (signal.aborted) return;
+          for (const show of callbacks) show(answer);
+          if (primary.has(word)) summary.push(word + " is " + labels[answer.status].toLowerCase());
+        }
+      }
+      try {
+        await Promise.all(Array.from({length: Math.min(4, listeners.size)}, worker));
+        if (!signal.aborted) progress.textContent = ideas ? names.length + " ideas checked." : summary.join(". ") + ". Checks complete.";
+      } catch {
+        if (signal.aborted) return;
+        active.abort();
+        const error = element("div", "error-state");
+        error.setAttribute("role", "alert");
+        const retry = element("button", "", "Try again");
+        retry.type = "button";
+        retry.onclick = () => search(names, ideas);
+        error.append(element("strong", "", "The lookup didn’t finish."), document.createElement("br"), retry);
+        results.replaceChildren(error);
+        progress.textContent = "";
+      }
+    }
+
+    field.addEventListener("input", () => {
+      field.setCustomValidity("");
+      clearButton.hidden = !field.value && !empty.hidden;
+    });
+    document.querySelector("#search-form").addEventListener("submit", event => {
+      event.preventDefault();
+      const names = [...new Set(field.value.trim().toLowerCase().split(/[\s,]+/).filter(Boolean))];
+      if (names.length) {
+        search(names);
+      } else {
+        field.setCustomValidity("Enter at least one project name.");
+        field.reportValidity();
+      }
+    });
+    document.addEventListener("click", event => {
+      const button = event.target.closest("button[data-explore]");
+      if (button) search([button.dataset.explore]);
+    });
+    clearButton.addEventListener("click", reset);
+    document.querySelector("#home").addEventListener("click", event => {
+      event.preventDefault();
+      reset();
+    });
+    document.querySelector("#ideas").addEventListener("click", () => {
+      const pool = [...IDEAS];
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      search(pool.slice(0, 18), true);
+    });
+  </script>
+</body>
 </html>

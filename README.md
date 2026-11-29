@@ -14,11 +14,11 @@ With Python 3.10 or later, copy the executable `pagename` onto your PATH, or run
 ./pagename -h
 ```
 
-Taken and inconclusive names with dictionary entries include up to eight checked alternatives. Ideas mode checks a curated batch in one pass. The CLI exits with 0 for completed valid queries, 2 for invalid names, and 1 for usage or tool errors.
+Every valid query includes up to eight checked one-word alternatives. Suggestions draw on synonyms, English and Italian equivalents, and short forms. Unfamiliar names get curated ideas. Suggestions and the standalone `--ideas` batch list likely available names first, followed by unknown and taken names. The CLI exits with 0 for completed valid queries, 2 for invalid names, and 1 for usage or tool errors.
 
 ## Browser
 
-Open `web/index.html` directly or run `python3 -m http.server --directory web` and visit localhost:8000. Enter names separated by commas or whitespace, or select **One-word ideas**.
+Open `web/index.html` directly or run `python3 -m http.server --directory web` and visit localhost:8000. Enter names separated by commas or whitespace, or select **Try one-word ideas** to check 18 words. Select **Explore** beside a word to search it and see its alternatives.
 
 ## How it works
 

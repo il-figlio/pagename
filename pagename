@@ -60,11 +60,75 @@ cachet : marchio
 rubric : dicitura
 monogram : cifra
 gazette : gazzetta
-beacon : faro
+beacon signal : faro
 compass : bussola
 nest nook : nido
 home : nido culla
 view : veduta vista sguardo
+voice tone : voce
+echo resonance : eco
+song tune : canto
+quill pen : penna
+ink : inchiostro
+page leaf : pagina
+book volume : libro
+design sketch : disegno
+wiki : enciclopedia
+cradle crib : culla
+haven refuge : rifugio
+glow gleam : bagliore
+light radiance : luce lume
+spark glint : scintilla
+ember cinder : brace
+dawn daybreak : alba
+star : stella astro
+moon : luna
+mist haze : nebbia
+cloud : nube nuvola
+tide : marea
+wave swell : onda
+sea ocean : mare
+brook stream : rivo
+grove copse : bosco
+bloom blossom : fiore
+fern : felce
+moss : muschio
+trail path : pista
+harbor haven : porto
+stone pebble : pietra
+weave braid : intreccio
+atlas : atlante
+bell chime : campana
+flame blaze : fiamma
+sun : sole
+rain : pioggia
+feather plume : piuma
+rune glyph : runa
+garden orchard : giardino
+forest woodland : foresta selva
+river : fiume
+wind breeze : vento brezza
+shore coast : costa riva
+island isle : isola
+sky : cielo
+seed pip : seme
+nestling chick : pulcino
+paper : carta
+note memo : nota
+story tale : storia
+letter : lettera
+sound : suono
+music : musica
+coffee java : espresso
+forge smithy : fucina
+craft art : arte
+code cipher : codice
+thread strand : filo
+tidy neat : ordinato
+calm still : quiete
+travel journey : viaggio
+time : tempo
+clock : orologio
 """.strip()
 
 RELATED = {}
@@ -77,9 +141,20 @@ for group in NEIGHBORHOODS.splitlines():
             RELATED.setdefault(head, {})[word] = kind
             RELATED.setdefault(word, {})[head] = reverse
 
-IDEAS = """voce etimo anagrafe elenco sguardo marchio cognomen sobriquet byname forename
-pretesa onomastica bollo claimant scruta dizionario agnomen praenomen dicitura rivendica
-trovo chiama appellativo vocabolario""".split()
+# Both the long and short forms are whole words.
+for head, words in {
+    "lighthouse": ("light", "beacon"), "moonlight": ("moon", "glow"),
+    "daybreak": ("dawn", "day"), "starlight": ("star", "light"),
+    "ember": ("ash",), "atlas": ("map",), "compass": ("rose",),
+    "dictionary": ("word",), "notebook": ("note", "book"),
+    "sunrise": ("sun", "rise"), "rainfall": ("rain", "fall"),
+}.items():
+    for word in words:
+        RELATED.setdefault(head, {}).setdefault(word, "short variant")
+        RELATED.setdefault(word, {}).setdefault(head, "idea")
+
+IDEAS = """voce ember etimo quill nido marea moss alba sguardo glint felce
+echo lume atlas onda cinder faro grove scruta rune stella nook piuma tide""".split()
 RANK = {"likely_available": 0, "unknown": 1, "taken": 2}
 
 RESOLVERS = ("https://cloudflare-dns.com/dns-query", "https://dns.google/resolve")
@@ -107,6 +182,53 @@ def request(url, method="GET", **headers):
 
 def valid(name):
     return NAME.fullmatch(name) is not None
+
+
+def candidates_for(name):
+    """Keep exact and compound-word relatives ahead of more distant ideas."""
+    if not valid(name):
+        return []
+    roots = []
+    for token in re.findall(r"[a-z]+", name):
+        if token in RELATED:
+            roots.append(token)
+        elif token.endswith("s") and token[:-1] in RELATED:
+            roots.append(token[:-1])
+        else:
+            for i in range(2, len(token) - 1):
+                if token[:i] in RELATED and token[i:] in RELATED:
+                    roots.extend((token[:i], token[i:]))
+                    break
+
+    choices = {}
+    for root in roots:
+        if root != name:
+            choices[root] = "short variant"
+    for root in roots:
+        for word, kind in RELATED[root].items():
+            if word != name:
+                choices.setdefault(word, kind)
+
+    # A shared neighbor often gives a sparse entry another close option.
+    for neighbor in list(choices):
+        if len(choices) >= 4:
+            break
+        for word in RELATED[neighbor]:
+            if len(choices) >= 4:
+                break
+            if word != name:
+                choices.setdefault(word, "idea")
+    if len(choices) < 4:
+        # Rotate the fallback for unfamiliar names, favoring a similar sound.
+        start = sum(map(ord, name)) % len(IDEAS)
+        pool = IDEAS[start:] + IDEAS[:start]
+        pool.sort(key=lambda word: not (word[:2] == name[:2] or word[-2:] == name[-2:]))
+        for word in pool:
+            if word != name:
+                choices.setdefault(word, "idea")
+            if len(choices) >= 4:
+                break
+    return list(choices.items())[:8]
 
 
 def doh(host, kind):
@@ -286,6 +408,23 @@ def check(names, path):
     ]
 
 
+def with_suggestions(results, path):
+    checked = {entry["name"]: entry for entry in results}
+    groups = {name: candidates_for(name) for name in checked}
+    missing = dict.fromkeys(word for options in groups.values()
+                            for word, _ in options if word not in checked)
+    if missing:
+        checked.update((entry["name"], entry) for entry in check(list(missing), path))
+
+    enriched = []
+    for entry in results:
+        suggestions = [dict(checked[word], kind=kind) for word, kind in groups[entry["name"]]
+                       if checked[word]["status"] in RANK]
+        suggestions.sort(key=lambda item: RANK[item["status"]])
+        enriched.append(dict(entry, suggestions=suggestions))
+    return enriched
+
+
 def print_table(results):
     rows = [("NAME", "HOST", "STATUS", "DETAIL")]
     for entry in results:
@@ -320,18 +459,11 @@ def main(argv=None, path=None):
     path = cache_path() if path is None else path
     try:
         results = check(names, path)
-        checked = {entry["name"]: entry for entry in results}
-        candidates = {}
-        for entry in results:
-            name = entry["name"]
-            if not args.ideas and entry["status"] in ("taken", "unknown"):
-                candidates[name] = list(RELATED.get(name, {}).items())[:8]
-        missing = dict.fromkeys(word for group in candidates.values()
-                                for word, _ in group if word not in checked)
-        checked.update((entry["name"], entry) for entry in check(list(missing), path))
-        results = [dict(entry, suggestions=sorted(
-            [dict(checked[word], kind=kind) for word, kind in candidates.get(entry["name"], [])],
-            key=lambda item: RANK[item["status"]])) for entry in results]
+        if args.ideas:
+            results = [dict(entry, suggestions=[]) for entry in results if entry["status"] in RANK]
+            results.sort(key=lambda entry: RANK[entry["status"]])
+        else:
+            results = with_suggestions(results, path)
         if args.json:
             print(json.dumps(results))
         else:

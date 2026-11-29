@@ -120,43 +120,101 @@ class PagenameTests(unittest.TestCase):
             code, (primary,) = self.run_cli("--json", " NAME ")
             self.assertEqual((code, primary["name"]), (0, "name"))
             suggestions = primary["suggestions"]
-            self.assertEqual([s["name"] for s in suggestions], ["voce", "nome", "nomen"])
-            self.assertCountEqual(lookup.call_args_list, [call(n) for n in ("name","nome","voce","nomen")])
+            self.assertEqual([s["name"] for s in suggestions], ["voce", "forename", "nome", "nomen"])
+            self.assertCountEqual(lookup.call_args_list, [call(n) for n in
+                                  ("name", "nome", "voce", "nomen", "forename")])
             for item in suggestions:
                 self.assertTrue({"host","status","detail","source","checked_at","kind"} <= item.keys())
             lookup.reset_mock()
             self.assertTrue(self.run_cli("--json", "name")[1][0]["cached"])
             lookup.assert_called_once_with("nome")
 
-    def test_available_and_ideas(self):
+    def test_every_valid_query_has_checked_suggestions(self):
+        statuses = {"ember": "likely_available", "987": "unknown", "unlisted": "taken"}
         with patch.object(cli, "lookup", side_effect=lambda name: cli.result(
-            name, "likely_available", "NXDOMAIN", SOURCE
+            name, statuses.get(name, "unknown"), "DNS fixture", SOURCE
         )) as lookup:
-            self.assertEqual(self.run_cli("--json", "name")[1][0]["suggestions"], [])
-            lookup.assert_called_once_with("name")
+            code, results = self.run_cli("--json", *statuses, "bad_name")
+            self.assertEqual(code, 2)
+            checked_names = {args[0][0] for args in lookup.call_args_list}
+            for entry in results[:-1]:
+                self.assertEqual(entry["status"], statuses[entry["name"]])
+                self.assertTrue(entry["suggestions"])
+                for candidate in entry["suggestions"]:
+                    self.assertIn(candidate["name"], checked_names)
+                    self.assertEqual(candidate["status"], statuses.get(candidate["name"], "unknown"))
+            self.assertEqual(results[-1]["suggestions"], [])
+            self.assertNotIn("bad_name", checked_names)
+            self.assertEqual(len(checked_names), lookup.call_count)
+
+    def test_shared_candidates_are_checked_once(self):
+        with patch.object(cli, "lookup", side_effect=lambda name: cli.result(
+            name, "unknown", "DNS fixture", SOURCE
+        )) as lookup:
+            code, results = self.run_cli("--json", "moonlight", "moon", "moonlight")
+            self.assertEqual(code, 0)
+            self.assertEqual([entry["name"] for entry in results], ["moonlight", "moon", "moonlight"])
+            self.assertEqual(results[0], results[2])
+            self.assertIn("moon", [item["name"] for item in results[0]["suggestions"]])
+            self.assertEqual(len(set(args[0][0] for args in lookup.call_args_list)), lookup.call_count)
+
+    def test_ideas_are_a_single_ranked_batch(self):
+        statuses = {"voce": "taken", "etimo": "unknown"}
+        with patch.object(cli, "lookup", side_effect=lambda name: cli.result(
+            name, statuses.get(name, "likely_available"), "DNS fixture", SOURCE
+        )) as lookup:
             code, ideas = self.run_cli("--json", "--ideas")
             self.assertEqual(code, 0)
-            self.assertEqual([item["name"] for item in ideas], cli.IDEAS)
+            self.assertCountEqual([item["name"] for item in ideas], cli.IDEAS)
+            self.assertEqual([item["name"] for item in ideas[-2:]], ["etimo", "voce"])
             self.assertTrue(all(item["suggestions"] == [] for item in ideas))
+            self.assertCountEqual(lookup.call_args_list, [call(name) for name in cli.IDEAS])
+
+    def test_word_relations_and_short_variants(self):
+        ember = dict(cli.candidates_for("ember"))
+        self.assertEqual(ember["cinder"], "synonym")
+        self.assertEqual(ember["brace"], "italian")
+        self.assertEqual(ember["ash"], "short variant")
+        self.assertEqual(dict(cli.candidates_for("brace"))["ember"], "english")
+        for name in ("moon-page", "moonpage", "moon42page", "moons-pages"):
+            with self.subTest(name=name):
+                choices = dict(cli.candidates_for(name))
+                self.assertEqual(choices["moon"], "short variant")
+                self.assertEqual(choices["page"], "short variant")
+        self.assertTrue(all(kind == "idea" for _, kind in cli.candidates_for("387")))
+        self.assertFalse(cli.candidates_for("bad_name"))
 
     def test_curated_words(self):
+        self.assertTrue(16 <= len(set(cli.IDEAS)) == len(cli.IDEAS) <= 24)
         for word in cli.IDEAS + list(cli.RELATED):
             self.assertRegex(word, r"^[a-z]{2,58}$")
+            choices = cli.candidates_for(word)
+            self.assertTrue(1 <= len(choices) <= 8)
+            self.assertEqual(len(dict(choices)), len(choices))
+            self.assertNotIn(word, dict(choices))
         for word, alternatives in cli.RELATED.items():
             self.assertNotIn(word, alternatives)
             self.assertTrue(alternatives.keys() <= cli.RELATED.keys())
+
+    def test_browser_embeds_the_same_word_lists(self):
+        html = (SCRIPT.parent / "web" / "index.html").read_text(encoding="utf-8")
+        for name in ("RELATED", "IDEAS"):
+            with self.subTest(name=name):
+                data = html.split(f"const {name} = ", 1)[1]
+                embedded, _ = json.JSONDecoder().raw_decode(data)
+                self.assertEqual(embedded, getattr(cli, name))
 
     def test_expired_cache_and_unknown(self):
         old = cli.result("sample", "taken", "Public DNS has A records.", SOURCE)
         old["checked_at"] = (datetime.now(timezone.utc) -
                              timedelta(seconds=cli.CACHE_TTL)).isoformat()
         cli.write_cache(self.path, {"sample": old})
-        with patch.object(cli, "lookup", return_value=cli.result(
-            "sample", "unknown", "No response.", SOURCE
+        with patch.object(cli, "lookup", side_effect=lambda name: cli.result(
+            name, "unknown" if name == "sample" else "likely_available", "DNS fixture", SOURCE
         )) as lookup:
             for _ in range(2):
                 self.assertEqual(self.run_cli("--json", "sample")[1][0]["status"], "unknown")
-            self.assertEqual(lookup.call_count, 2)
+            self.assertEqual(lookup.call_args_list.count(call("sample")), 2)
 
     def test_invalid_and_usage(self):
         code, results = self.run_cli("--json", " A_B ")
