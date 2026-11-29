@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>pagename · pages.dev lookup</title>
+<style>
+:root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#092324;color:#e6efea}
+*{box-sizing:border-box}main{max-width:52rem;margin:clamp(3rem,12vh,9rem) auto;padding:0 1.3rem}
+h1{font:normal clamp(3rem,9vw,5rem)/1 Georgia,serif;letter-spacing:-.06em;margin:0 0 2rem}
+form{display:flex;flex-wrap:wrap;gap:.6rem}label{width:100%}input,button{font:inherit;border-radius:.4rem;padding:.7rem 1rem}
+input{background:#101a1b;border:1px solid #587071;flex:1;min-width:10rem}
+button{cursor:pointer;background:#952d4c;color:white;border:0}
+.link{padding:.4rem 0;color:#f5b9c9;background:none;text-decoration:underline;text-underline-offset:.2em}
+:focus-visible{outline:2px solid #ffbdce;outline-offset:3px}
+article{padding:1rem 1.2rem;background:#101a1b;border-radius:.5rem;margin:.8rem 0;overflow-wrap:anywhere}
+h2{font-size:1.1rem;margin:0}h3{font-size:1rem}ul{padding-left:1.2rem}small,p{color:#b4c9c6}
+</style>
+<main>
+<h1>pagename</h1>
+<form><label for="names">Check names on pages.dev</label>
+<input id="names" placeholder="nome, sguardo" required autocomplete="off" spellcheck="false">
+<button>Check names</button></form>
+<button type="button" class="link" id="ideas">One-word ideas</button>
+<p><small>DNS only. Only creating the project proves a name is claimable. A free-looking name can still get a suffix.</small></p>
+<div id="progress" role="status"></div><section id="results" aria-label="Lookup results"></section>
+</main>
+<script>
+"use strict";
+// Keep RELATED and IDEAS aligned with the CLI.
+const RELATED = {
+  "name": {
+    "nomen": "synonym",
+    "nome": "italian",
+    "voce": "italian"
+  },
+  "nomen": {
+    "name": "synonym"
+  },
+  "nome": {
+    "name": "english",
+    "forename": "english"
+  },
+  "voce": {
+    "name": "english",
+    "word": "english"
+  },
+  "word": {
+    "parola": "italian",
+    "voce": "italian"
+  },
+  "parola": {
+    "word": "english"
+  },
+  "title": {
+    "titolo": "italian",
+    "appellativo": "italian"
+  },
+  "titolo": {
+    "title": "english"
+  },
+  "appellativo": {
+    "title": "english"
+  },
+  "brand": {
+    "marchio": "italian"
+  },
+  "marchio": {
+    "brand": "english",
+    "mark": "english",
+    "cachet": "english"
+  },
+  "mark": {
+    "signet": "synonym",
+    "marchio": "italian",
+    "bollo": "italian"
+  },
+  "signet": {
+    "mark": "synonym"
+  },
+  "bollo": {
+    "mark": "english",
+    "stamp": "english"
+  },
+  "claim": {
+    "claimant": "synonym",
+    "pretesa": "italian",
+    "rivendica": "italian"
+  },
+  "claimant": {
+    "claim": "synonym"
+  },
+  "pretesa": {
+    "claim": "english"
+  },
+  "rivendica": {
+    "claim": "english"
+  },
+  "vacant": {
+    "untaken": "synonym",
+    "vacante": "italian"
+  },
+  "untaken": {
+    "vacant": "synonym"
+  },
+  "vacante": {
+    "vacant": "english"
+  },
+  "lookup": {
+    "cerca": "italian",
+    "sguardo": "italian",
+    "scruta": "italian",
+    "trovo": "italian"
+  },
+  "cerca": {
+    "lookup": "english",
+    "query": "english",
+    "seeker": "english"
+  },
+  "sguardo": {
+    "lookup": "english",
+    "glance": "english",
+    "gaze": "english",
+    "view": "english"
+  },
+  "scruta": {
+    "lookup": "english",
+    "glance": "english",
+    "scan": "english",
+    "probe": "english"
+  },
+  "trovo": {
+    "lookup": "english",
+    "finder": "english"
+  },
+  "glance": {
+    "sguardo": "italian",
+    "scruta": "italian"
+  },
+  "list": {
+    "elenco": "italian",
+    "albo": "italian"
+  },
+  "elenco": {
+    "list": "english",
+    "index": "english",
+    "roster": "english"
+  },
+  "albo": {
+    "list": "english"
+  },
+  "registry": {
+    "anagrafe": "italian",
+    "registro": "italian"
+  },
+  "anagrafe": {
+    "registry": "english",
+    "census": "english"
+  },
+  "registro": {
+    "registry": "english",
+    "ledger": "english"
+  },
+  "dictionary": {
+    "lexicon": "synonym",
+    "lemma": "synonym",
+    "dizionario": "italian",
+    "vocabolario": "italian"
+  },
+  "lexicon": {
+    "dictionary": "synonym"
+  },
+  "lemma": {
+    "dictionary": "synonym"
+  },
+  "dizionario": {
+    "dictionary": "english",
+    "glossary": "english"
+  },
+  "vocabolario": {
+    "dictionary": "english"
+  },
+  "nickname": {
+    "sobriquet": "synonym",
+    "byname": "synonym",
+    "moniker": "synonym"
+  },
+  "sobriquet": {
+    "nickname": "synonym",
+    "alias": "synonym",
+    "epithet": "synonym"
+  },
+  "byname": {
+    "nickname": "synonym",
+    "handle": "synonym"
+  },
+  "moniker": {
+    "nickname": "synonym",
+    "handle": "synonym"
+  },
+  "surname": {
+    "cognomen": "synonym",
+    "agnomen": "synonym"
+  },
+  "cognomen": {
+    "surname": "synonym",
+    "namesake": "synonym"
+  },
+  "agnomen": {
+    "surname": "synonym"
+  },
+  "forename": {
+    "praenomen": "synonym",
+    "nome": "italian"
+  },
+  "praenomen": {
+    "forename": "synonym"
+  },
+  "etymology": {
+    "etimo": "italian"
+  },
+  "etimo": {
+    "etymology": "english"
+  },
+  "onomastics": {
+    "onomasticon": "synonym",
+    "onomastica": "italian"
+  },
+  "onomasticon": {
+    "onomastics": "synonym"
+  },
+  "onomastica": {
+    "onomastics": "english"
+  },
+  "gaze": {
+    "sguardo": "italian"
+  },
+  "stamp": {
+    "bollo": "italian"
+  },
+  "label": {
+    "etichetta": "italian",
+    "dicitura": "italian"
+  },
+  "etichetta": {
+    "label": "english"
+  },
+  "dicitura": {
+    "label": "english",
+    "rubric": "english"
+  },
+  "index": {
+    "elenco": "italian"
+  },
+  "scan": {
+    "scruta": "italian"
+  },
+  "handle": {
+    "moniker": "synonym",
+    "byname": "synonym"
+  },
+  "alias": {
+    "sobriquet": "synonym"
+  },
+  "query": {
+    "cerca": "italian"
+  },
+  "probe": {
+    "scruta": "italian"
+  },
+  "finder": {
+    "trovo": "italian"
+  },
+  "seeker": {
+    "cerca": "italian"
+  },
+  "ledger": {
+    "registro": "italian"
+  },
+  "roster": {
+    "elenco": "italian"
+  },
+  "census": {
+    "anagrafe": "italian"
+  },
+  "glossary": {
+    "glossa": "italian",
+    "dizionario": "italian"
+  },
+  "glossa": {
+    "glossary": "english"
+  },
+  "epithet": {
+    "sobriquet": "synonym"
+  },
+  "namesake": {
+    "cognomen": "synonym"
+  },
+  "cachet": {
+    "marchio": "italian"
+  },
+  "rubric": {
+    "dicitura": "italian"
+  },
+  "monogram": {
+    "cifra": "italian"
+  },
+  "cifra": {
+    "monogram": "english"
+  },
+  "gazette": {
+    "gazzetta": "italian"
+  },
+  "gazzetta": {
+    "gazette": "english"
+  },
+  "beacon": {
+    "faro": "italian"
+  },
+  "faro": {
+    "beacon": "english"
+  },
+  "compass": {
+    "bussola": "italian"
+  },
+  "bussola": {
+    "compass": "english"
+  },
+  "nest": {
+    "nook": "synonym",
+    "nido": "italian"
+  },
+  "nook": {
+    "nest": "synonym"
+  },
+  "nido": {
+    "nest": "english",
+    "home": "english"
+  },
+  "home": {
+    "nido": "italian",
+    "culla": "italian"
+  },
+  "culla": {
+    "home": "english"
+  },
+  "view": {
+    "veduta": "italian",
+    "vista": "italian",
+    "sguardo": "italian"
+  },
+  "veduta": {
+    "view": "english"
+  },
+  "vista": {
+    "view": "english"
+  }
+};
+const IDEAS = ["voce", "etimo", "anagrafe", "elenco", "sguardo", "marchio", "cognomen", "sobriquet", "byname", "forename", "pretesa", "onomastica", "bollo", "claimant", "scruta", "dizionario", "agnomen", "praenomen", "dicitura", "rivendica", "trovo", "chiama", "appellativo", "vocabolario"];
+const rank = {likely_available:0, unknown:1, taken:2};
+const field = document.querySelector("#names");
+const progress = document.querySelector("#progress");
+const results = document.querySelector("#results");
+async function dns(host, type, signal) {
+  for (const endpoint of ["https://cloudflare-dns.com/dns-query","https://dns.google/resolve"]) {
+    if (signal.aborted) throw signal.reason;
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    signal.addEventListener("abort", abort);
+    const timer = setTimeout(abort, 5000);
+    try {
+      const response = await fetch(endpoint+"?name="+encodeURIComponent(host)+"&type="+type,
+        {headers:{Accept:"application/dns-json"},signal:controller.signal});
+      if (!response.ok) continue;
+      const data = await response.json();
+      if ([0,3].includes(data.Status) && ["Answer","Authority"].every(k =>
+        Array.isArray(data[k] ?? []))) return data;
+    } catch (error) {
+      if (signal.aborted) throw error;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", abort);
+    }
+  }
+  return {};
+}
+function address(record) {
+  const ip = record?.data;
+  if (typeof ip !== "string") return false;
+  if (record.type === 28) {
+    try { return new URL("http://["+ip+"]/").hostname !== "[::1]" && /^[a-f0-9:.]+$/i.test(ip); }
+    catch { return false; }
+  }
+  if (record.type !== 1) return false;
+  const parts = ip.split(".");
+  if (parts.length !== 4 || !parts.every(p => /^(0|[1-9]\d{0,2})$/.test(p) && +p<=255)) return false;
+  const [a,b] = parts.map(Number);
+  return a!==0 && a!==127 && !(a===169 && b===254) && !(a===198 && [18,19].includes(b));
+}
+async function lookup(name, signal) {
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,56}[a-z0-9])?$/.test(name)) return "invalid";
+  const host = name+".pages.dev";
+  for (const type of ["A","AAAA","NS","SOA"]) {
+    const data = await dns(host,type,signal);
+    if (type==="A" && data.Status!==0) return data.Status===3 ? "likely_available" : "unknown";
+    if (data.Status!==0) continue;
+    const answers = data.Answer ?? [];
+    if (answers.some(address) || [...answers,...data.Authority ?? []].some(r =>
+      [2,6].includes(r?.type) && typeof r.name==="string" &&
+      r.name.toLowerCase().replace(/\.$/,"")===host)) return "taken";
+  }
+  return "unknown";
+}
+function element(tag, text, parent) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  parent.append(node);
+  return node;
+}
+let active;
+async function search(names, ideas=false) {
+  active?.abort();
+  active = new AbortController();
+  const {signal} = active;
+  const checked = new Map();
+  async function batch(words) {
+    const queue = [...new Set(words)].filter(word => !checked.has(word));
+    async function worker() {
+      while (queue.length && !signal.aborted) {
+        const word = queue.shift();
+        checked.set(word, await lookup(word,signal));
+      }
+    }
+    await Promise.all(Array.from({length:Math.min(4,queue.length)},worker));
+  }
+  results.replaceChildren();
+  progress.textContent = names.length ? "Checking names…" : "Enter a name to check.";
+  if (!names.length) return;
+  try {
+    await batch(names);
+    const related = name => !ideas && ["taken","unknown"].includes(checked.get(name)) &&
+      Object.hasOwn(RELATED,name) ? Object.entries(RELATED[name]).slice(0,8) : [];
+    await batch(names.flatMap(name => related(name).map(([word]) => word)));
+    if (signal.aborted) return;
+    for (const name of names) {
+      const card = element("article","",results);
+      element("h2",name+".pages.dev",card);
+      element("span",checked.get(name).replace("_"," "),card);
+      const options = related(name).sort(([a],[b]) => rank[checked.get(a)]-rank[checked.get(b)]);
+      if (options.length) {
+        element("h3","A few more names to try",card);
+        const list = element("ul","",card);
+        for (const [word,kind] of options) {
+          const row = element("li","",list);
+          const button = element("button",word,row);
+          button.className = "link";
+          button.onclick = () => { field.value=word; search([word]); };
+          row.append(" · "+checked.get(word).replace("_"," ")+" · "+kind);
+        }
+      }
+    }
+    progress.textContent = "Checked "+names.length+(names.length===1 ? " name." : " names.");
+  } catch {
+    if (!signal.aborted) progress.textContent = "Lookup interrupted. Try again.";
+  }
+}
+document.querySelector("form").onsubmit = event => {
+  event.preventDefault();
+  search(field.value.trim().toLowerCase().split(/[\s,]+/).filter(Boolean));
+};
+document.querySelector("#ideas").onclick = () => search(IDEAS,true);
+</script>
+</html>

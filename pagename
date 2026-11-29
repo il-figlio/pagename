@@ -1,0 +1,346 @@
+#!/usr/bin/env python3
+"""Check public availability signals for Cloudflare Pages names."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from http.client import HTTPException
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import tempfile
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+NAME = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,56}[a-z0-9])?$")
+RULE = "Use 1–58 letters, digits or hyphens, starting and ending with a letter or digit."
+CAVEAT = ("Only creating the project proves the name is claimable. "
+          "Cloudflare can append a random suffix to a free-looking reserved name.")
+# English headword, English neighbors, Italian neighbors. Keep web/index.html aligned.
+NEIGHBORHOODS = """
+name nomen : nome voce
+word : parola voce
+title : titolo appellativo
+brand : marchio
+mark signet : marchio bollo
+claim claimant : pretesa rivendica
+vacant untaken : vacante
+lookup : cerca sguardo scruta trovo
+glance : sguardo scruta
+list : elenco albo
+registry : anagrafe registro
+dictionary lexicon lemma : dizionario vocabolario
+nickname sobriquet byname moniker :
+surname cognomen agnomen :
+forename praenomen : nome
+etymology : etimo
+onomastics onomasticon : onomastica
+gaze : sguardo
+stamp : bollo
+label : etichetta dicitura
+index : elenco
+scan : scruta
+handle moniker byname :
+alias sobriquet :
+query : cerca
+probe : scruta
+finder : trovo
+seeker : cerca
+ledger : registro
+roster : elenco
+census : anagrafe
+glossary : glossa dizionario
+epithet sobriquet :
+namesake cognomen :
+cachet : marchio
+rubric : dicitura
+monogram : cifra
+gazette : gazzetta
+beacon : faro
+compass : bussola
+nest nook : nido
+home : nido culla
+view : veduta vista sguardo
+""".strip()
+
+RELATED = {}
+for group in NEIGHBORHOODS.splitlines():
+    english, italian = (part.split() for part in group.split(":"))
+    head, *neighbors = english
+    for words, kind, reverse in ((neighbors, "synonym", "synonym"),
+                                 (italian, "italian", "english")):
+        for word in words:
+            RELATED.setdefault(head, {})[word] = kind
+            RELATED.setdefault(word, {})[head] = reverse
+
+IDEAS = """voce etimo anagrafe elenco sguardo marchio cognomen sobriquet byname forename
+pretesa onomastica bollo claimant scruta dizionario agnomen praenomen dicitura rivendica
+trovo chiama appellativo vocabolario""".split()
+RANK = {"likely_available": 0, "unknown": 1, "taken": 2}
+
+RESOLVERS = ("https://cloudflare-dns.com/dns-query", "https://dns.google/resolve")
+FAKE_RANGES = tuple(map(ipaddress.ip_network, (
+    "198.18.0.0/15", "0.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "::1/128",
+)))
+TIMEOUT = 5
+CACHE_TTL = 120
+CACHE_CAP = 200
+USER_AGENT = "pagename/0.1"
+DNS_STATUS = {0: "NOERROR", 1: "FORMERR", 2: "SERVFAIL", 3: "NXDOMAIN", 5: "REFUSED"}
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # A redirect is already a response from the original TLS hostname.
+        return None
+
+
+def request(url, method="GET", **headers):
+    headers["User-Agent"] = USER_AGENT
+    return build_opener(NoRedirect()).open(Request(url, headers=headers, method=method),
+                                          timeout=TIMEOUT)
+
+
+def valid(name):
+    return NAME.fullmatch(name) is not None
+
+
+def doh(host, kind):
+    """Return the usable DNS response, or retain the last DNS error for diagnostics."""
+    last_response = None
+    for resolver in RESOLVERS:
+        url = resolver + "?" + urlencode({"name": host, "type": kind})
+        try:
+            with request(url, Accept="application/dns-json") as response:
+                data = json.load(response)
+            if not isinstance(data, dict) or type(data.get("Status")) is not int:
+                continue
+            if any(not isinstance(data.get(section, []), list)
+                   for section in ("Answer", "Authority")):
+                continue
+            last_response = data, url
+            if data["Status"] in (0, 3):
+                return data, url
+        except HTTPError as exc:
+            exc.close()
+        except (OSError, HTTPException, ValueError, RecursionError):
+            pass
+    return last_response or ({}, url)
+
+
+def dns_evidence(host, data):
+    if data.get("Status") != 0:
+        return None
+    for record in data.get("Answer", []):
+        if not isinstance(record, dict) or record.get("type") not in (1, 28):
+            continue
+        raw = record.get("data")
+        if not isinstance(raw, str):
+            continue
+        try:
+            address = ipaddress.ip_address(raw)
+        except ValueError:
+            continue
+        if address.version != (4 if record["type"] == 1 else 6):
+            continue
+        if not any(address in network for network in FAKE_RANGES):
+            kind = "A" if address.version == 4 else "AAAA"
+            return f"Public DNS has {kind} records."
+    for record in data.get("Answer", []) + data.get("Authority", []):
+        if not isinstance(record, dict):
+            continue
+        owner = record.get("name")
+        if (record.get("type") in (2, 6) and isinstance(owner, str)
+                and owner.rstrip(".").lower() == host):
+            return "Public DNS has NS or SOA records at this hostname."
+    return None
+
+
+def https_probe(url):
+    for method in ("HEAD", "GET"):
+        try:
+            with request(url, method) as response:
+                return response.status
+        except HTTPError as exc:
+            exc.close()
+            return exc.code
+        except (OSError, HTTPException):
+            pass
+    return None
+
+
+def result(name, status, detail, source=None, **extra):
+    return dict(name=name, host=f"{name}.pages.dev", status=status, detail=detail,
+                source=source, checked_at=datetime.now(timezone.utc).isoformat(), **extra)
+
+
+def lookup(name):
+    host = f"{name}.pages.dev"
+    data, source = doh(host, "A")
+    a_status = data.get("Status")
+    evidence = dns_evidence(host, data)
+    if evidence:
+        return result(name, "taken", evidence, source, dns_status=a_status)
+
+    # NXDOMAIN is name-wide. A NOERROR response without usable records can
+    # still represent an IPv6-only hostname or a delegated child zone.
+    if a_status == 0:
+        for kind in ("AAAA", "NS", "SOA"):
+            other, other_source = doh(host, kind)
+            evidence = dns_evidence(host, other)
+            if evidence:
+                return result(name, "taken", evidence, other_source, dns_status=0)
+
+    https = f"https://{host}/"
+    http_status = https_probe(https)
+    if http_status is not None:
+        return result(name, "taken", f"Verified HTTPS returned HTTP {http_status}.",
+                      https, dns_status=a_status, http_status=http_status)
+    if a_status == 3:
+        return result(name, "likely_available", f"Public DNS returned NXDOMAIN. {CAVEAT}",
+                      source, dns_status=a_status)
+    if a_status == 0:
+        detail = "Public DNS had no usable address or zone records, and HTTPS did not respond."
+    elif a_status is None:
+        detail = "Public DNS lookup failed, and HTTPS did not respond."
+    else:
+        code = DNS_STATUS.get(a_status, str(a_status))
+        detail = f"Public DNS returned {code}, and HTTPS did not respond."
+    return result(name, "unknown", detail, source, dns_status=a_status)
+
+
+def cache_path():
+    base = os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache"
+    return Path(base) / "pagename" / "cache.json"
+
+
+def read_cache(path):
+    try:
+        entries = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return {}
+    if not isinstance(entries, dict):
+        return {}
+    now = datetime.now(timezone.utc)
+    fresh = {}
+    for name, entry in entries.items():
+        if not valid(name) or not isinstance(entry, dict):
+            continue
+        if (entry.get("name") != name or entry.get("host") != f"{name}.pages.dev"
+                or entry.get("status") not in ("taken", "likely_available")
+                or not all(isinstance(entry.get(key), str)
+                           for key in ("checked_at", "detail", "source"))):
+            continue
+        try:
+            checked = datetime.fromisoformat(entry["checked_at"])
+            age = (now - checked).total_seconds()
+        except (ValueError, TypeError):
+            continue
+        if 0 <= age < CACHE_TTL:
+            fresh[name] = entry
+    return fresh
+
+
+def write_cache(path, entries):
+    # Replace atomically so an interrupted writer cannot leave partial JSON.
+    temp_path = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                         delete=False) as file:
+            temp_path = Path(file.name)
+            newest = sorted(entries.values(), key=lambda entry: entry["checked_at"],
+                            reverse=True)[:CACHE_CAP]
+            json.dump({entry["name"]: entry for entry in newest}, file)
+        temp_path.replace(path)
+    except OSError:
+        pass
+    finally:
+        if temp_path is not None:
+            try:
+                temp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def check(names, path):
+    cache = read_cache(path)
+    missing = dict.fromkeys(name for name in names if valid(name) and name not in cache)
+    live = {}
+    if missing:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            live = dict(zip(missing, pool.map(lookup, missing)))
+        cacheable = {name: entry for name, entry in live.items()
+                     if entry["status"] in ("taken", "likely_available")}
+        if cacheable:
+            write_cache(path, read_cache(path) | cacheable)
+    return [
+        live[name] if name in live else
+        dict(cache[name], cached=True) if name in cache else
+        result(name, "invalid", RULE)
+        for name in names
+    ]
+
+
+def print_table(results):
+    rows = [("NAME", "HOST", "STATUS", "DETAIL")]
+    for entry in results:
+        # Keep invalid inputs with embedded controls on a single table row.
+        rows.append(tuple(re.sub(r"[\x00-\x1f\x7f]", lambda m: repr(m[0])[1:-1],
+                                 entry[key]) for key in ("name", "host", "status", "detail")))
+    widths = [max(map(len, column)) for column in zip(*rows)]
+    for i, (name, host, status, detail) in enumerate(rows):
+        print(f"{name:<{widths[0]}}  {host:<{widths[1]}}  {status:<{widths[2]}}  {detail}")
+        if i and results[i-1]["suggestions"]:
+            print("  Related names")
+            for item in results[i-1]["suggestions"]:
+                print(f"    {item['name']}  {item['status']}  ({item['kind']})")
+    print(CAVEAT)
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(1, f"{self.prog}: error: {message}\n")
+
+
+def main(argv=None, path=None):
+    parser = Parser(prog="pagename", description=__doc__)
+    parser.add_argument("--json", action="store_true", help="print results as a JSON array")
+    parser.add_argument("--ideas", action="store_true", help="check curated one-word ideas")
+    parser.add_argument("names", nargs="*", metavar="name")
+    args = parser.parse_args(argv)
+    if args.ideas == bool(args.names):
+        parser.error("provide names or use --ideas")
+    names = IDEAS if args.ideas else [name.strip().lower() for name in args.names]
+    path = cache_path() if path is None else path
+    try:
+        results = check(names, path)
+        checked = {entry["name"]: entry for entry in results}
+        candidates = {}
+        for entry in results:
+            name = entry["name"]
+            if not args.ideas and entry["status"] in ("taken", "unknown"):
+                candidates[name] = list(RELATED.get(name, {}).items())[:8]
+        missing = dict.fromkeys(word for group in candidates.values()
+                                for word, _ in group if word not in checked)
+        checked.update((entry["name"], entry) for entry in check(list(missing), path))
+        results = [dict(entry, suggestions=sorted(
+            [dict(checked[word], kind=kind) for word, kind in candidates.get(entry["name"], [])],
+            key=lambda item: RANK[item["status"]])) for entry in results]
+        if args.json:
+            print(json.dumps(results))
+        else:
+            print_table(results)
+    except Exception as exc:
+        print(f"pagename: {exc}", file=sys.stderr)
+        return 1
+    return 2 if any(entry["status"] == "invalid" for entry in results) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
